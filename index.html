@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ephemeral Banter Chat</title>
+  
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <style>
+    body { background-color: #050505; margin: 0; font-family: sans-serif; }
+    .custom-scrollbar::-webkit-scrollbar { width: 6px; }
+    .custom-scrollbar::-webkit-scrollbar-track { background: #050505; }
+    .custom-scrollbar::-webkit-scrollbar-thumb { background: #333; border-radius: 10px; }
+    .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: #FF1493; }
+  </style>
+</head>
+<body class="bg-[#050505] selection:bg-[#FF1493] selection:text-white">
+  
+  <div id="root"></div>
+
+  <script type="text/babel" data-type="module">
+    // 1. Import Firebase จาก CDN โดยตรง
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import { getFirestore, collection, onSnapshot, addDoc, query, orderBy } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    // 2. Firebase Config ของคุณ
+    const firebaseConfig = {
+      apiKey: "AIzaSyDHEHqYCU1dAJLOFPC7TLOa2KucoZG4bxA",
+      authDomain: "wolf-game-fdb66.firebaseapp.com",
+      databaseURL: "https://wolf-game-fdb66-default-rtdb.firebaseio.com",
+      projectId: "wolf-game-fdb66",
+      storageBucket: "wolf-game-fdb66.firebasestorage.app",
+      messagingSenderId: "10904255215",
+      appId: "1:10904255215:web:7a50312897b1e97c77f91a",
+      measurementId: "G-HGE23CSH71"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    // ดึง Hooks จาก React Global Object
+    const { useState, useEffect, useRef } = React;
+
+    // --- Spicy Keyword Logic ---
+    const SPICY_WORDS = ["เหี้ย", "อ้วน", "กาก", "โง่", "อีดอก"];
+
+    const highlightSpicyWords = (text) => {
+      const regex = new RegExp(`(${SPICY_WORDS.join("|")})`, "g");
+      const parts = text.split(regex);
+
+      return parts.map((part, index) => {
+        if (SPICY_WORDS.includes(part)) {
+          return (
+            <span
+              key={index}
+              className="font-black text-[#FF0055] text-lg uppercase tracking-wide drop-shadow-[0_0_8px_rgba(255,0,85,0.8)]"
+            >
+              {part}
+            </span>
+          );
+        }
+        return <React.Fragment key={index}>{part}</React.Fragment>;
+      });
+    };
+
+    // --- Chat Bubble Component ---
+    const ChatBubble = ({ msg }) => {
+      const [progress, setProgress] = useState(100);
+
+      useEffect(() => {
+        const updateProgress = () => {
+          const now = Date.now();
+          const total = msg.expiresAt - msg.createdAt;
+          const remaining = msg.expiresAt - now;
+          const percentage = Math.max(0, (remaining / total) * 100);
+          setProgress(percentage);
+        };
+
+        updateProgress();
+        const timer = setInterval(updateProgress, 30);
+        return () => clearInterval(timer);
+      }, [msg]);
+
+      return (
+        <div className="bg-[#1A1A1A] p-4 rounded-xl mb-4 relative overflow-hidden border border-[#333] shadow-[0_0_15px_rgba(255,20,147,0.15)] flex flex-col">
+          <span className="text-xs text-[#FF1493] mb-1 font-bold tracking-wider uppercase">
+            {msg.sender}
+          </span>
+          <p className="text-[#E0E0E0] break-words text-md">
+            {highlightSpicyWords(msg.text)}
+          </p>
+          <div
+            className="absolute bottom-0 left-0 h-1 bg-[#FF1493] transition-all duration-75 ease-linear shadow-[0_0_10px_rgba(255,20,147,1)]"
+            style={{ width: `${progress}%` }}
+          ></div>
+        </div>
+      );
+    };
+
+    // --- Main App Component ---
+    function App() {
+      const [messages, setMessages] = useState([]);
+      const [inputText, setInputText] = useState("");
+      const [currentTime, setCurrentTime] = useState(Date.now());
+      const messagesEndRef = useRef(null);
+      const [alias] = useState(() => `User_${Math.floor(Math.random() * 10000)}`);
+
+      useEffect(() => {
+        const q = query(collection(db, "banter_chat"), orderBy("createdAt", "asc"));
+        const unsubscribe = onSnapshot(q, (snapshot) => {
+          const msgs = snapshot.docs.map((doc) => ({
+            id: doc.id,
+            ...doc.data(),
+          }));
+          setMessages(msgs);
+        });
+        return () => unsubscribe();
+      }, []);
+
+      useEffect(() => {
+        const timer = setInterval(() => setCurrentTime(Date.now()), 500);
+        return () => clearInterval(timer);
+      }, []);
+
+      const visibleMessages = messages.filter((msg) => msg.expiresAt > currentTime);
+
+      useEffect(() => {
+        messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+      }, [visibleMessages.length]);
+
+      const handleSendMessage = async (e) => {
+        e.preventDefault();
+        if (!inputText.trim()) return;
+
+        const textLength = inputText.length;
+        const now = Date.now();
+        const expiresAt = now + 5000 + textLength * 100;
+
+        const newMsg = {
+          text: inputText.trim(),
+          sender: alias,
+          createdAt: now,
+          expiresAt: expiresAt,
+        };
+
+        setInputText("");
+        await addDoc(collection(db, "banter_chat"), newMsg);
+      };
+
+      const seedDummyData = async () => {
+        const dummies = ["วันนี้ไปกินข้าวปะ อ้วน", "เล่นเกม โง่ มาก", "ช้าจังวะ กาก", "ระบบนี้เจ๋งดีว่ะ", "ทำตัว เหี้ย ไปนะบางที อีดอก"];
+        for (const text of dummies) {
+          const now = Date.now();
+          await addDoc(collection(db, "banter_chat"), {
+            text,
+            sender: `Dummy_${Math.floor(Math.random() * 999)}`,
+            createdAt: now,
+            expiresAt: now + 5000 + text.length * 100,
+          });
+        }
+      };
+
+      return (
+        <div className="flex flex-col h-screen max-w-2xl mx-auto border-x border-[#333]">
+          <header className="flex justify-between items-center p-4 border-b border-[#333] bg-[#050505] z-10 sticky top-0 shadow-[0_4px_20px_rgba(255,20,147,0.1)]">
+            <h1 className="text-xl sm:text-2xl font-black text-[#FF1493] tracking-widest drop-shadow-[0_0_10px_rgba(255,20,147,0.8)]">
+              EPHEMERAL BANTER
+            </h1>
+            <div className="flex items-center gap-2 sm:gap-4">
+              {messages.length === 0 && (
+                <button onClick={seedDummyData} className="text-xs bg-[#1A1A1A] text-[#E0E0E0] border border-[#FF0055] px-2 py-1 rounded hover:bg-[#FF0055] transition-colors">
+                  Seed Data
+                </button>
+              )}
+              <span className="text-[#E0E0E0] text-xs sm:text-sm opacity-80">
+                ID: <span className="font-bold text-[#FF0055]">{alias}</span>
+              </span>
+            </div>
+          </header>
+
+          <main className="flex-1 overflow-y-auto p-4 custom-scrollbar">
+            {visibleMessages.length === 0 ? (
+              <div className="flex h-full items-center justify-center">
+                <p className="text-[#333] text-lg font-bold uppercase tracking-widest">No Active Banter</p>
+              </div>
+            ) : (
+              visibleMessages.map((msg) => <ChatBubble key={msg.id} msg={msg} />)
+            )}
+            <div ref={messagesEndRef} />
+          </main>
+
+          <footer className="p-4 bg-[#050505] border-t border-[#333]">
+            <form onSubmit={handleSendMessage} className="flex gap-2 sm:gap-3">
+              <input
+                type="text"
+                className="flex-1 bg-[#1A1A1A] text-[#E0E0E0] placeholder-[#555] px-4 py-3 rounded-xl border border-[#333] focus:outline-none focus:border-[#FF1493] focus:ring-1 focus:ring-[#FF1493] transition-all"
+                placeholder="พิมพ์ด่ามาเลย..."
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                autoComplete="off"
+                maxLength={150}
+              />
+              <button
+                type="submit"
+                disabled={!inputText.trim()}
+                className="bg-[#FF1493] hover:bg-[#FF0055] text-white px-4 sm:px-6 py-3 rounded-xl font-bold tracking-wide uppercase transition-all disabled:opacity-50 disabled:cursor-not-allowed shadow-[0_0_15px_rgba(255,20,147,0.4)]"
+              >
+                Send
+              </button>
+            </form>
+          </footer>
+        </div>
+      );
+    }
+
+    // สั่งให้ React Render ลงใน div #root
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
